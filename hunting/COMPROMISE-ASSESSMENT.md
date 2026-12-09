@@ -51,6 +51,7 @@ It hunts the artifacts that outlive the request:
 | Injected generated source in **Temporary ASP.NET Files** (`...\v4.0.30319\Temporary ASP.NET Files\`) containing curly quotes / U+2028 or a `#ExternalSource` line pointing at `WinSxS\...aspnet_webadmin\default.aspx` | ASP.NET caches the compiled page source on disk | **High** — this is the smoking gun of a NemesIIS compile |
 | **Web shells** in site roots (`.aspx/.ashx/.asmx/.asax` written in the window with execution primitives) | Attacker drops persistence after RCE | High |
 | `.NET` error **"Cannot use a leading .. to exit above the top directory"** in the Application log | Raised by the traversal gadget | Medium (attempts, successful or not) |
+| **`C:\Windows\TEMP\o_[a-z0-9]{6}.txt`** files — the two-request loader's redirected command output | Huntress: the loader reads the file back over HTTP and does not always delete it | **High** — contents name the commands that ran |
 | **`w3wp.exe → cmd/powershell/…`** in the Sysmon operational log | Post-exploitation command execution | High (only if Sysmon was running then) |
 
 ## Step 3 — persistence & lateral-movement check (manual)

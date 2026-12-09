@@ -111,5 +111,81 @@ class ParserTest(unittest.TestCase):
         self.assertIn("winsxs_aspnet_webadmin", markers)
 
 
+class HuntressMarkersTest(unittest.TestCase):
+    """Markers added from Huntress SOC telemetry, 2026-12-09."""
+
+    def test_path_prefix_marker_is_critical(self):
+        markers, sev = s.classify('/:%E2%80%9D,1)foo/.../bar')
+        self.assertIn("path_prefix_marker", markers)
+        self.assertEqual(sev, "critical")
+
+    def test_raw_utf8_path_prefix_is_critical(self):
+        markers, sev = s.classify('/:\u201d,1)x')
+        self.assertIn("path_prefix_marker", markers)
+        self.assertEqual(sev, "critical")
+
+    def test_benign_uri_ending_in_comma_one_paren_is_not_flagged(self):
+        markers, _ = s.classify("/report.aspx?id=1,1)")
+        self.assertNotIn("path_prefix_marker", markers)
+
+    def test_vb_codegen_with_percent20_is_critical(self):
+        uri = ("/(X(A))/:%E2%80%9D,1)z/Shared%20Sub%20New()%20:"
+               "HttpContext.Current.Response.Write(1)/x.aspx")
+        markers, sev = s.classify(uri)
+        self.assertIn("vb_codegen_inject", markers)
+        self.assertEqual(sev, "critical")
+
+    def test_vb_codegen_with_plus_is_critical(self):
+        # IIS logs a space in the path as "+".
+        uri = "/(X(A))/z/Shared+Sub+New()+HttpContext.Current.Response.Write(1)/x.aspx"
+        markers, sev = s.classify(uri)
+        self.assertIn("vb_codegen_inject", markers)
+        self.assertEqual(sev, "critical")
+
+    def test_wrapper_tail_is_critical(self):
+        uri = "/(X(A))/z/Sub+R(__ctrl)+#Const+P=1+#EndIf/x.aspx"
+        markers, sev = s.classify(uri)
+        self.assertIn("vb_codegen_inject", markers)
+        self.assertEqual(sev, "critical")
+
+    def test_bare_shared_sub_new_without_response_object_is_not_flagged(self):
+        markers, _ = s.classify("/blog/Shared+Sub+New+pattern+in+code")
+        self.assertNotIn("vb_codegen_inject", markers)
+
+    def test_winsxs_default_aspx_after_dot_run_is_critical(self):
+        uri = ("/.../.../.../.../.../.../.../.../Windows/WinSxS/"
+               "x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.15920.100_none_e62aa92153a1f37b/"
+               "default.aspx/pad")
+        markers, sev = s.classify(uri)
+        self.assertIn("winsxs_default_aspx", markers)
+        self.assertEqual(sev, "critical")
+
+    def test_winsxs_default_aspx_without_dot_run_only_matches_generic_marker(self):
+        uri = "/Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a/default.aspx"
+        markers, _ = s.classify(uri)
+        self.assertNotIn("winsxs_default_aspx", markers)
+        self.assertIn("winsxs_aspnet_webadmin", markers)
+
+    def test_loader_output_readback_is_high(self):
+        markers, sev = s.classify("/o_a1b2c3.txt")
+        self.assertIn("loader_output_readback", markers)
+        self.assertEqual(sev, "high")
+
+    def test_wordlike_output_name_is_not_flagged(self):
+        _markers, sev = s.classify("/downloads/o_report.txt")
+        self.assertEqual(sev, "info")
+
+    def test_full_huntress_payload_is_critical(self):
+        uri = ("/(X(A))/:%E2%80%9D,1)code%E2%80%9D/Shared+Sub+New()+"
+               "HttpContext.Current.Response.Write(1)/.../.../.../.../.../.../.../.../"
+               "Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_none_x/"
+               "default.aspx/pad")
+        markers, sev = s.classify(uri)
+        self.assertEqual(sev, "critical")
+        for m in ("path_prefix_marker", "vb_codegen_inject", "winsxs_default_aspx",
+                  "three_dot_traversal"):
+            self.assertIn(m, markers)
+
+
 if __name__ == "__main__":
     unittest.main()

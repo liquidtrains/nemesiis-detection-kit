@@ -44,3 +44,47 @@ alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 bac
 # Cookieless token AND a three-dot traversal AND (the WinSxS target OR a breakout quote).
 # Very low false-positive: this is the assembled exploit, not a single artifact.
 alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 assembled exploit request (cookieless + three-dot + WinSxS/quote)"; flow:established,to_server; http.uri.raw; pcre:"/\/\((?:X|S|F|A|C|D)\(/i"; pcre:"/\/\.{3,}\//"; pcre:"/winsxs|%E2%80%(?:9C|9D|A8)|%u(?:201c|201d|2028)/i"; classtype:web-application-attack; reference:cve,2026-142748; sid:9003006; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)
+
+# -----------------------------------------------------------------------------
+# Huntress SOC telemetry, 2026-12-09 (additions).
+# Source: https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet
+# Huntress analysed exploitation against ~400 IIS servers and published markers
+# the rules above do not cover: the injected VB source is visible in the logged
+# request path, every request shares a ": ",1) path prefix (colon + U+201D + ,1)),
+# the WinSxS target is reached through a run of 7-8 dot segments, and the
+# two-request loader reads its output file (o_<6>.txt) back over HTTP.
+# IIS logs a space as "+".
+# -----------------------------------------------------------------------------
+
+# 9003007 - Injected VB.NET source visible in the request path (CRITICAL).
+# The breakout splices the payload into the generated page, and the generated
+# source comment carries the request path - so the injection itself is logged in
+# the URL: a "Shared Sub New" initializer referencing HttpContext.Current.Response,
+# or the wrapper tail "Sub R(__ctrl) #Const P=1 #EndIf". Spaces are "%20", "+"
+# (IIS log) or a literal space. No legitimate URL path contains VB statements.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 injected VB.NET source in request path"; flow:established,to_server; http.uri.raw; pcre:"/(?:Shared(?:%20|\+| )Sub(?:%20|\+| )New.*HttpContext\.Current\.Response|Sub(?:%20|\+| )R\(__ctrl\)(?:%20|\+| )#Const(?:%20|\+| )P=1)/i"; classtype:web-application-attack; reference:cve,2026-142748; reference:url,www.huntress.com/blog/nemesiis-exploitation-iis-aspnet; sid:9003007; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)
+
+# 9003008 - Exploit path prefix: colon, curly quote, "comma 1 paren" (HIGH).
+# Huntress: every NemesIIS exploit request they analysed begins with that prefix -
+# the VB statement terminator that closes the codegen string. Anchored to URI start.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 exploit path prefix colon-curlyquote-comma-1-paren"; flow:established,to_server; http.uri.raw; pcre:"/^\/(?:(?:\(|%28)[XSACDF](?:\(|%28)[^)]*\)\)\/)?:(?:%E2%80%9[CD]|\xe2\x80[\x9c\x9d]|%u201[cd]),1\)/i"; classtype:web-application-attack; reference:cve,2026-142748; reference:url,www.huntress.com/blog/nemesiis-exploitation-iis-aspnet; sid:9003008; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)
+
+# 9003009 - WinSxS aspnet_webadmin default.aspx behind a dot-segment run (CRITICAL).
+# Stronger than 9003002 (any winsxs/aspnet_webadmin): requires the traversal run
+# Huntress observed and anchors on the constant public-key-token fragment
+# "aspnet_webadmin_b03f5f7f11d50a3a"; the version suffix changes per OS build.
+# Run length widened to 6-9 for build/padding variance.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 WinSxS aspnet_webadmin default.aspx after dot-segment run"; flow:established,to_server; http.uri.raw; pcre:"/(?:\/\.\.\.){6,9}\/(?:[^\/?]+\/)*[^\/?]*aspnet_webadmin_b03f5f7f11d50a3a[^\/?]*\/default\.aspx/i"; classtype:web-application-attack; reference:cve,2026-142748; reference:url,www.huntress.com/blog/nemesiis-exploitation-iis-aspnet; sid:9003009; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)
+
+# 9003010 - Read-back of the loader's command-output file (MEDIUM-HIGH).
+# The two-request loader redirects command output to C:\Windows\TEMP\o_<6>.txt
+# and GETs that file back through the web server; the same name appears in the
+# IIS request path. A digit is required in the token so ordinary files such as
+# "o_report.txt" do not match (a random 6-char [a-z0-9] token has one ~87% of the
+# time). Combine with 9003009/9003011 on the same host.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 loader command-output file read back over HTTP"; flow:established,to_server; http.uri.raw; pcre:"/\/o_(?=[a-z0-9]{6}\.txt)(?=[a-z0-9]*[0-9])[a-z0-9]{6}\.txt/i"; classtype:web-application-attack; reference:cve,2026-142748; reference:url,www.huntress.com/blog/nemesiis-exploitation-iis-aspnet; sid:9003010; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)
+
+# 9003011 - Single-request full NemesIIS payload (CRITICAL).
+# Prefix + injected VB initializer + (WinSxS target or U+2028) in one URI.
+# Near-zero false positive: this is the assembled attack, not one artifact.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 full payload prefix plus VB initializer plus WinSxS or line-separator"; flow:established,to_server; http.uri.raw; pcre:"/^\/(?:(?:\(|%28)[XSACDF](?:\(|%28)[^)]*\)\)\/)?:(?:%E2%80%9[CD]|\xe2\x80[\x9c\x9d]|%u201[cd]),1\)/i"; pcre:"/(?:Shared(?:%20|\+| )Sub(?:%20|\+| )New|Sub(?:%20|\+| )R\(__ctrl\))/i"; pcre:"/(?:aspnet_webadmin|%E2%80%A8|\xe2\x80\xa8)/i"; classtype:web-application-attack; reference:cve,2026-142748; reference:url,www.huntress.com/blog/nemesiis-exploitation-iis-aspnet; sid:9003011; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)

@@ -28,12 +28,19 @@ exploitation reported 2026-12-09.
 
 | Layer | What it catches | Files |
 |---|---|---|
-| **WAF / IDS** | The exploit's request-path artifacts: Unicode curly quotes / U+2028 breakout chars, the `WinSxS` `aspnet_webadmin` target, `/.../` three-dot traversal, cookieless-token smuggling, `\..\` traversal | `detections/waf-ids/` |
-| **SIEM / EDR** | Those URI markers in IIS logs, the **TLS-proof** `w3wp.exe → shell/LOLBin` post-exploitation chain, and the `.NET` path-traversal error in the app log | `detections/siem-edr/` |
+| **WAF / IDS** | The exploit's request-path artifacts: Unicode curly quotes / U+2028 breakout chars, the `WinSxS` `aspnet_webadmin` target, `/.../` three-dot traversal, cookieless-token smuggling, `\..\` traversal, the `:",1)` path prefix, and the **injected VB source logged in the path** | `detections/waf-ids/` |
+| **SIEM / EDR** | Those URI markers in IIS logs, the **TLS-proof** `w3wp.exe → shell/LOLBin` post-exploitation chain, the loader's `C:\Windows\TEMP\o_<6>.txt` redirect and read-back, `set /a <8 digits>-1`, discovery binaries started directly by `w3wp.exe`, the `vbc.exe` compile footprint, and the `.NET` path-traversal error in the app log | `detections/siem-edr/` |
 | **Host / DFIR** | Source-cited mechanics, request-marker table, affected products, fixed builds + per-OS KBs, patch verification, forensic artifacts | `detections/CVE-2026-142748-IOCs.md` |
 | **Were we already hit?** | Retrospective compromise-assessment: a read-only (elevated) host-forensics sweep (`w3wp→vbc.exe`/shell, compile-cache assemblies + injected source, web shells, historical traversal errors) + a runbook; the log scanner flags marker hits by severity and notes 2xx for triage (status ≠ success) | `hunting/`, `tools/nemesiis_host_triage.ps1` |
 | **Tools** | `iis_log_scan.py` (stdlib IIS-log scanner, JSONL + summary, tested), `nemesiis_host_triage.ps1` (host sweep), `check-patch.ps1` (read-only .NET build/KB check) | `tools/` |
 | **Dashboards** | Sentinel workbook + Splunk dashboard: web markers, process chain, scanner hits | `dashboards/` |
+
+Huntress's 2026-12-09 exploitation telemetry
+([write-up](https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet), ~400 IIS servers) supplies the
+markers added on top of the original kit: the `:",1)` **path prefix** and the **injected VB source** that
+ASP.NET writes into the logged path, the `7–8 × /...` → WinSxS `default.aspx` shape, the `o_<6>.txt` loader
+read-back, and the `set /a <8 digits>-1` / direct-child discovery process patterns. Carried by Suricata
+`9003007–9003011`, ModSecurity `990036–990039`, four Sigma rules, and four `iis_log_scan.py` markers.
 
 ### CVE-2026-145705 (IIS2Bleed) — *derived from a third-party write-up; verify on MSRC*
 

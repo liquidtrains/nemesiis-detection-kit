@@ -34,6 +34,24 @@ COOKIELESS_SMUGGLE_RE = re.compile(
 BACKSLASH_TRAVERSAL_RE = re.compile(r"\.\.\?\\|\\\.\.\\")
 COOKIELESS_TOKEN_RE = re.compile(r"/\((?:X|S|F|A|C|D)\([^)]*\)\)/", re.I)
 
+# Huntress SOC additions (2026-12-09). ASP.NET writes the request path into the
+# generated page, so the injected VB source is itself logged in the URL, and every
+# observed request shares a ":",1)" path prefix. The WinSxS target sits behind a
+# run of 7-8 dot segments, and the two-request loader reads its output file back.
+PATH_PREFIX_RE = re.compile(r"^/(?:\([XSACDF]\([^)]*\)\)/)?:[\u201c\u201d\u201e\uff02]?,1\)")
+VB_CODEGEN_RE = re.compile(
+    r"(?:Shared\s+Sub\s+New.*HttpContext\.Current\.Response"
+    r"|Sub\s+R\(__ctrl\)\s*#Const\s+P=1)")
+VB_CODEGEN_PLUS_RE = re.compile(
+    r"(?:Shared\+Sub\+New.*HttpContext\.Current\.Response"
+    r"|Sub\+R\(__ctrl\)\+#Const\+P=1)")
+WINSXS_DOTRUN_RE = re.compile(
+    r"(?:/\.\.\.){6,9}/[^?]*aspnet_webadmin[^/?]*/default\.aspx", re.I)
+# Requires a digit in the token so ordinary names such as "o_report.txt" do not
+# match; a random 6-char [a-z0-9] token contains one ~87% of the time.
+LOADER_OUTPUT_RE = re.compile(
+    r"/o_(?=[a-z0-9]{6}\.txt)(?=[a-z0-9]*[0-9])[a-z0-9]{6}\.txt", re.I)
+
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
@@ -80,15 +98,36 @@ def classify(uri: str) -> tuple[list[str], str]:
     backslash = bool(BACKSLASH_TRAVERSAL_RE.search(dec))
     if backslash:
         markers.append("backslash_traversal")
-    longpath = len(raw) > 259 and (threedot or backslash or bool(COOKIELESS_TOKEN_RE.search(dec)))
+
+    prefix = bool(PATH_PREFIX_RE.search(dec))
+    if prefix:
+        markers.append("path_prefix_marker")
+    codegen = bool(VB_CODEGEN_RE.search(dec) or VB_CODEGEN_PLUS_RE.search(raw))
+    if codegen:
+        markers.append("vb_codegen_inject")
+    winsxs_target = bool(WINSXS_DOTRUN_RE.search(dec))
+    if winsxs_target:
+        markers.append("winsxs_default_aspx")
+    if LOADER_OUTPUT_RE.search(both):
+        markers.append("loader_output_readback")
+
+    longpath = len(raw) > 259 and (
+        threedot or backslash or prefix or codegen or bool(COOKIELESS_TOKEN_RE.search(dec)))
     if longpath:
         markers.append("long_path_bypass")
 
     if not markers:
         severity = "info"
-    elif breakout or "winsxs_aspnet_webadmin" in markers or (cookieless and threedot):
+    elif (
+        breakout
+        or prefix
+        or codegen
+        or winsxs_target
+        or "winsxs_aspnet_webadmin" in markers
+        or (cookieless and threedot)
+    ):
         severity = "critical"
-    elif threedot or cookieless or backslash:
+    elif threedot or cookieless or backslash or "loader_output_readback" in markers:
         severity = "high"
     else:
         severity = "medium"
