@@ -5,6 +5,11 @@
 # Test      : suricata -T -S detections/waf-ids/suricata-nemesiis.rules -c /etc/suricata/suricata.yaml
 # To block instead of alert in IPS mode, change "alert" to "drop".
 #
+# Vars: these rules are written $EXTERNAL_NET -> $HOME_NET. On a lab segment where
+# the attacker and the target share one private range (e.g. 10.99.99.0/24) BOTH ends
+# fall inside the default HOME_NET and no rule fires. Point HOME_NET at the target
+# (/32) and EXTERNAL_NET at the sender, or replay with "any -> any".
+#
 # CVE-2026-142748 is an unauthenticated RCE in ASP.NET on the .NET Framework (classic
 # System.Web, served by IIS). A single crafted GET whose URL *path* smuggles Unicode
 # quote/line-separator characters into server-side VB.NET codegen yields code execution.

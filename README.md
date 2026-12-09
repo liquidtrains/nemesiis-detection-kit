@@ -140,6 +140,17 @@ curl -s -o /dev/null -w '%{http_code}\n' -A 'Mozilla/5.0' "https://app.example.c
 
 ## Validation
 
+Replaying a capture on a lab segment: the rules match `$EXTERNAL_NET -> $HOME_NET`, so when attacker
+and target sit in the same private range, pin the target as `HOME_NET` or the ruleset never sees the
+flow as external:
+
+```bash
+suricata -r poc.pcap -S detections/waf-ids/suricata-nemesiis.rules -c /etc/suricata/suricata.yaml \
+  --set vars.address-groups.HOME_NET=10.99.99.10/32 \
+  --set vars.address-groups.EXTERNAL_NET=10.99.99.1/32 -l /tmp/out
+```
+
+
 CI (`.github/workflows/validate.yml`): yamllint + YAML/Sigma checks, the scanner unit tests
 plus a self-contained scan smoke test, and dashboard parsing. Run locally:
 ```sh
