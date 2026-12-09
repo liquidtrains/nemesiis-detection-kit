@@ -61,6 +61,12 @@ QUESTION_IN_PATH_RE = re.compile(r"\?(?:%5c|\\)", re.I)
 PADDING_PATH_RE = re.compile(r"/(.)\1{199,}")
 PADDING_RANGE = (250, 298)
 
+# Huntress: several requests within a second carrying the same payload but different
+# WinSxS component folder names, typically 404 then 200. The folder that resolves
+# depends on the OS build, so one 404 proves nothing - the *enumeration* is the signal.
+WINSXS_FOLDER_RE = re.compile(r"/winsxs/([^/?#]+)", re.I)
+ENUMERATION_WINDOW_HITS = 2
+
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
@@ -196,6 +202,24 @@ class W3CParser:
         }
 
 
+def winsxs_folder(uri: str) -> str | None:
+    """The WinSxS component folder a request names, lower-cased, or None."""
+    m = WINSXS_FOLDER_RE.search(uri or "")
+    return m.group(1).lower() if m else None
+
+
+def find_folder_enumeration(events: list[dict]) -> list[tuple]:
+    """Group hits by (source, date, second) and return those naming 2+ distinct
+    WinSxS component folders. A build-specific folder is guessed, so a run of
+    folder names inside one second is the enumeration signal, not any single 404."""
+    seen: dict[tuple, set] = {}
+    for e in events:
+        folder = winsxs_folder(e.get("uri", ""))
+        if folder:
+            seen.setdefault((e.get("c_ip", ""), e.get("date", ""), e.get("time", "")), set()).add(folder)
+    return sorted((k, v) for k, v in seen.items() if len(v) >= ENUMERATION_WINDOW_HITS)
+
+
 def clip(s: str, n: int = 2048) -> str:
     return s if len(s) <= n else s[:n] + "...[truncated]"
 
@@ -259,6 +283,12 @@ def summarize(path: str) -> int:
     print("top source IPs:")
     for ip, n in srcs.most_common(10):
         print(f"  {ip or '(unknown)':20} {n}")
+    enum = find_folder_enumeration(events)
+    if enum:
+        print(f"*** WinSxS component-folder enumeration: {len(enum)} source/second combination(s) "
+              f"named {ENUMERATION_WINDOW_HITS}+ different folders - a build guess, not a patch check ***")
+        for (ip, date, time), folders in enum:
+            print(f"    {date} {time} {ip or '(unknown)'}  {len(folders)} folders")
     worst = [e for e in events if e["severity"] in ("critical", "high")]
     if worst:
         print("critical/high hits:")

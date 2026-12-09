@@ -215,5 +215,37 @@ class HuntressHuntSignalsTest(unittest.TestCase):
         self.assertNotIn("no_user_agent", markers)
 
 
+class FolderEnumerationTest(unittest.TestCase):
+    """Huntress: same payload, different WinSxS folders, inside one second."""
+
+    def test_extracts_folder_name(self):
+        uri = "/x/Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.15806.0_none_x/default.aspx"
+        self.assertEqual(s.winsxs_folder(uri), "x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.15806.0_none_x")
+
+    def test_no_folder_returns_none(self):
+        self.assertIsNone(s.winsxs_folder("/default.aspx?id=1"))
+
+    def test_two_folders_in_one_second_is_enumeration(self):
+        ev = [
+            {"c_ip": "10.0.0.9", "date": "2026-12-09", "time": "10:00:01", "uri": "/a/WinSxS/folderA/default.aspx"},
+            {"c_ip": "10.0.0.9", "date": "2026-12-09", "time": "10:00:01", "uri": "/a/WinSxS/folderB/default.aspx"},
+        ]
+        hits = s.find_folder_enumeration(ev)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(len(hits[0][1]), 2)
+
+    def test_single_folder_is_not_enumeration(self):
+        ev = [{"c_ip": "10.0.0.9", "date": "2026-12-09", "time": "10:00:01",
+               "uri": "/a/WinSxS/folderA/default.aspx"}]
+        self.assertEqual(s.find_folder_enumeration(ev), [])
+
+    def test_different_seconds_are_not_enumeration(self):
+        ev = [
+            {"c_ip": "10.0.0.9", "date": "2026-12-09", "time": "10:00:01", "uri": "/a/WinSxS/folderA/default.aspx"},
+            {"c_ip": "10.0.0.9", "date": "2026-12-09", "time": "10:00:09", "uri": "/a/WinSxS/folderB/default.aspx"},
+        ]
+        self.assertEqual(s.find_folder_enumeration(ev), [])
+
+
 if __name__ == "__main__":
     unittest.main()
