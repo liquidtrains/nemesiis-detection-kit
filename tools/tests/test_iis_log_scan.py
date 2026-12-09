@@ -187,5 +187,33 @@ class HuntressMarkersTest(unittest.TestCase):
             self.assertIn(m, markers)
 
 
+class HuntressHuntSignalsTest(unittest.TestCase):
+    """Supporting signals from the Huntress hunt guidance."""
+
+    def test_question_then_backslash_is_flagged(self):
+        markers, _ = s.classify("/x/aaaa/..?\\..\\?x")
+        self.assertIn("question_in_path", markers)
+
+    def test_ordinary_query_string_is_not_flagged(self):
+        markers, _ = s.classify("/page.aspx?id=1")
+        self.assertNotIn("question_in_path", markers)
+
+    def test_padding_only_path_in_range_is_flagged(self):
+        markers, _ = s.classify("/" + "A"*250 + "/x.aspx")
+        self.assertIn("padding_only_path", markers)
+
+    def test_long_but_varied_path_is_not_padding(self):
+        markers, _ = s.classify("/" + "A"*120 + "B"*120 + "/x.aspx")
+        self.assertNotIn("padding_only_path", markers)
+
+    def test_missing_user_agent_is_noted(self):
+        markers, _ = s.classify("/x/Windows/WinSxS/aspnet_webadmin_b/default.aspx", None, "-")
+        self.assertIn("no_user_agent", markers)
+
+    def test_real_user_agent_is_not_noted(self):
+        markers, _ = s.classify("/page.aspx", None, "Mozilla/5.0")
+        self.assertNotIn("no_user_agent", markers)
+
+
 if __name__ == "__main__":
     unittest.main()

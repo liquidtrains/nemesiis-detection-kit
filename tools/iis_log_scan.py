@@ -52,6 +52,15 @@ WINSXS_DOTRUN_RE = re.compile(
 LOADER_OUTPUT_RE = re.compile(
     r"/o_(?=[a-z0-9]{6}\.txt)(?=[a-z0-9]*[0-9])[a-z0-9]{6}\.txt", re.I)
 
+# Huntress hunt signals (supporting, not proof on their own):
+#   - a literal "?" inside the path (the path/query-confusion gadget) and a
+#     "?\\" pair left behind by it;
+#   - a padding-only path of one character repeated, 250-298 chars long;
+#   - an exploit request with no User-Agent at all.
+QUESTION_IN_PATH_RE = re.compile(r"\?(?:%5c|\\)", re.I)
+PADDING_PATH_RE = re.compile(r"/(.)\1{199,}")
+PADDING_RANGE = (250, 298)
+
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
@@ -77,8 +86,13 @@ def decode(uri: str) -> str:
         return text
 
 
-def classify(uri: str) -> tuple[list[str], str]:
-    """Return (markers, severity) for a request URI (raw, as logged)."""
+def classify(uri: str, stem: str | None = None, user_agent: str | None = None) -> tuple[list[str], str]:
+    """Return (markers, severity) for a request URI (raw, as logged).
+
+    ``stem`` is the logged path field when the caller has it (W3C splits path from
+    query, so a question mark inside the stem is itself the gadget); ``user_agent``
+    is passed only when the caller has the field.
+    """
     raw = uri
     dec = decode(uri)
     both = raw + "\n" + dec
@@ -110,6 +124,14 @@ def classify(uri: str) -> tuple[list[str], str]:
         markers.append("winsxs_default_aspx")
     if LOADER_OUTPUT_RE.search(both):
         markers.append("loader_output_readback")
+
+    path_field = stem if stem is not None else uri.split("?", 1)[0]
+    if QUESTION_IN_PATH_RE.search(dec):
+        markers.append("question_in_path")
+    if PADDING_PATH_RE.search(path_field) and PADDING_RANGE[0] <= len(uri) <= PADDING_RANGE[1]:
+        markers.append("padding_only_path")
+    if user_agent is not None and user_agent.strip() in ("", "-"):
+        markers.append("no_user_agent")
 
     longpath = len(raw) > 259 and (
         threedot or backslash or prefix or codegen or bool(COOKIELESS_TOKEN_RE.search(dec)))
@@ -170,6 +192,7 @@ class W3CParser:
             "status": row.get("sc-status", ""),
             "user_agent": row.get("cs(User-Agent)", ""),
             "uri": uri,
+            "stem": stem or uri,
         }
 
 
@@ -190,7 +213,7 @@ def scan(paths: list[str]) -> int:
                 row = parser.parse(line)
                 if row is None:
                     continue
-                markers, severity = classify(row["uri"])
+                markers, severity = classify(row["uri"], row.get("stem"), row.get("user_agent"))
                 if not markers:
                     continue
                 hits += 1

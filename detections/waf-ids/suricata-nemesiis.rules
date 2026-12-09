@@ -93,3 +93,11 @@ alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 loa
 # Prefix + injected VB initializer + (WinSxS target or U+2028) in one URI.
 # Near-zero false positive: this is the assembled attack, not one artifact.
 alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 full payload prefix plus VB initializer plus WinSxS or line-separator"; flow:established,to_server; http.uri.raw; pcre:"/^\/(?:(?:\(|%28)[XSACDF](?:\(|%28)[^)]*\)\)\/)?:(?:%E2%80%9[CD]|\xe2\x80[\x9c\x9d]|%u201[cd]),1\)/i"; pcre:"/(?:Shared(?:%20|\+| )Sub(?:%20|\+| )New|Sub(?:%20|\+| )R\(__ctrl\))/i"; pcre:"/(?:aspnet_webadmin|%E2%80%A8|\xe2\x80\xa8)/i"; classtype:web-application-attack; reference:cve,2026-142748; reference:url,www.huntress.com/blog/nemesiis-exploitation-iis-aspnet; sid:9003011; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)
+
+# 9003012 - Path/query-confusion gadget: a literal "?" immediately followed by a
+# backslash (MEDIUM). Huntress lists "a literal question mark inside the logged
+# path" and the payload leaves "..?\..\..." behind; the query-string split is what
+# lets the traversal past request validation. Legitimate clients do not put "?\"
+# in a request target.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NEMESIIS CVE-2026-142748 question-mark-backslash path/query confusion"; flow:established,to_server; http.uri.raw; pcre:"/\?(?:%5c|\\)/i"; classtype:web-application-attack; reference:cve,2026-142748; reference:url,www.huntress.com/blog/nemesiis-exploitation-iis-aspnet; sid:9003012; rev:1; metadata:created_at 2026_12_09, attack_target Web_Server, mitre_technique_id T1190;)
+
